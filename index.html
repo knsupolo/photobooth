@@ -7,9 +7,29 @@
   
   <!-- TailwindCSS & Icons & Libraries -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- 버전 고정: @latest는 새 버전이 나오면 갑자기 아이콘이 깨질 수 있음 -->
+  <script src="https://unpkg.com/lucide@1.69.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <!-- 첫 화면 운영자 비밀번호 잠금 (app.js보다 먼저) -->
+  <script>
+    window.LOCK_CONFIG = {
+      appName: '포토이스트 Pro',
+      emoji: '📸',
+      accent: '#e11d48',
+      storageKey: 'photobooth_lock_v1',
+      hasAdmin: true,
+      // 포토 공용 서버(GAS) 주소 — app.js의 GOOGLE_DB_URL과 같아야 함
+      gasUrl: 'https://script.google.com/macros/s/AKfycbw1fjoUYoKQOHNNatPY_8q8X-1ogUV7iaFsIMpYioStlVX1SZK9hYiY32P-bGv7GUVoBw/exec',
+      // 방문객이 QR로 들어오는 사진 다운로드 화면은 잠그지 않음
+      skip: function () {
+        var p = new URLSearchParams(location.search);
+        return p.get('view') === 'pixx' || !!p.get('id');
+      }
+    };
+  </script>
+  <script src="lock.js"></script>
   
   <!-- Custom Stylesheet -->
   <link rel="stylesheet" href="style.css">
@@ -583,7 +603,7 @@
   </div>
 
   <!-- ========================================== -->
-  <!-- [모달 1] 롱프레스 5초 관리자 설정 모드  -->
+  <!-- [모달 1] 롱프레스 5초 관리자 설정 모드 (서버 확인 관리자 비밀번호) -->
   <!-- ========================================== -->
   <div id="adminModal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
     <div class="bg-white text-slate-900 border border-slate-200 w-full max-w-lg rounded-3xl p-6 space-y-4 shadow-2xl max-h-[90dvh] flex flex-col">
@@ -598,11 +618,10 @@
       </div>
 
       <div id="adminAuthGate" class="space-y-3 py-4 text-center">
-        <p class="text-xs text-slate-500 font-bold">관리자 4자리 암호를 입력해 주세요.</p>
-        <input type="password" id="adminPwInput" maxlength="4" placeholder="••••" class="text-center font-mono text-2xl tracking-widest bg-slate-50 w-36 mx-auto py-2.5 rounded-xl border border-slate-300 outline-none focus:border-rose-500">
+        <p class="text-xs text-slate-500 font-bold">관리자 비밀번호를 확인합니다.</p>
         <div>
-          <button type="button" onclick="submitAdminPassword()" class="bg-rose-600 hover:bg-rose-500 text-white font-black text-xs px-6 py-2.5 rounded-xl transition shadow-xs">
-            관리자 승인
+          <button type="button" onclick="submitAdminPassword()" class="bg-rose-600 hover:bg-rose-500 text-white font-black text-xs px-6 py-2.5 min-h-[44px] rounded-xl transition shadow-xs">
+            관리자 비밀번호 입력
           </button>
         </div>
       </div>
@@ -628,6 +647,12 @@
             <button type="button" onclick="refreshAdminReviewList()" class="text-[11px] text-rose-600 font-bold hover:underline">새로고침</button>
           </div>
           <div id="adminReviewsList" class="space-y-2 max-h-56 overflow-y-auto no-scrollbar p-1"></div>
+        </div>
+
+        <!-- 운영자 잠금 설정: 비밀번호 바꾸기 / 이 아이패드 잠그기 -->
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="window.Lock && Lock.openSettings()" class="min-h-[44px] bg-white border border-slate-300 text-slate-700 font-bold text-xs rounded-xl">🔒 비밀번호 설정</button>
+          <button type="button" onclick="lockAdminAndClose()" class="min-h-[44px] bg-slate-900 text-white font-bold text-xs rounded-xl">🛡️ 관리자 모드 잠그기</button>
         </div>
       </div>
     </div>
