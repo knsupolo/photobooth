@@ -3,7 +3,7 @@
 // ========================================================
 // 1. 핵심 전역 상수 및 통합 상태 관리 (State Management)
 // 2. v1.4 업데이트 공지 & 테마별 텍스트 시인성 자동 동기화
-// 3. 5초 롱프레스 관리자 모드 (비밀번호: 0724, 공지/후기 삭제)
+// 3. 5초 롱프레스 관리자 모드 (공지/후기 삭제)
 // 4. 이용 후기 목록 열람 & 0.5점 단위 별점 후기 작성 시스템
 // 5. 톱니바퀴 설정 센터 & 테마 모드 제어 (Settings & Theme)
 // 6. 화면 라우팅 & 무조건 가로 자이로 감지 엔진
@@ -19,7 +19,7 @@
 const GOOGLE_DB_URL = "https://script.google.com/macros/s/AKfycbw1fjoUYoKQOHNNatPY_8q8X-1ogUV7iaFsIMpYioStlVX1SZK9hYiY32P-bGv7GUVoBw/exec";
 const APP_NAME = "photoist Pro";
 const APP_VERSION = "v1.4";
-const ADMIN_MASTER_PW = "0724";
+const ADMIN_MASTER_PW = "0000";
 
 const FILTER_PRESETS = {
   normal: { name: '원본', bright: 100, contrast: 100, saturate: 100 },
@@ -246,7 +246,7 @@ function closeUpdateNoticeModal() {
 }
 
 // ========================================================
-// 3. 5초 롱프레스 관리자 모드 (비밀번호: 0724, 공지/후기 삭제)
+// 3. 5초 롱프레스 관리자 모드 (공지/후기 삭제)
 // ========================================================
 let adminPressTimer = null;
 
