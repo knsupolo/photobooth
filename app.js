@@ -1,9 +1,14 @@
 // ========================================================
-// [Photoist Pro v1.4] app.js (1편 / 전반부)
+// [Photoist Pro v1.5] app.js (1편 / 전반부)
+// [v1.5 보안 업그레이드 — 2026-11-28, Claude]
+//  - 첫 화면 운영자 비밀번호 잠금(lock.js). 방문객 QR 다운로드 화면(?view=pixx)은 잠금 없이 열림
+//  - 서버 요청마다 입장권 자동 첨부 → 주소만 알아서는 드라이브에 사진을 올릴 수 없음
+//  - 코드에 적혀 있던 관리자 비밀번호 삭제 → 서버에서 확인하는 관리자 비밀번호로 변경
+//  - QR 화면의 사진 주소는 구글 드라이브 주소만 허용 (가짜 링크로 다른 사진을 띄우는 것 방지)
 // ========================================================
 // 1. 핵심 전역 상수 및 통합 상태 관리 (State Management)
 // 2. v1.4 업데이트 공지 & 테마별 텍스트 시인성 자동 동기화
-// 3. 5초 롱프레스 관리자 모드 (공지/후기 삭제)
+// 3. 5초 롱프레스 관리자 모드 (서버 확인 관리자 비밀번호, 공지/후기 삭제)
 // 4. 이용 후기 목록 열람 & 0.5점 단위 별점 후기 작성 시스템
 // 5. 톱니바퀴 설정 센터 & 테마 모드 제어 (Settings & Theme)
 // 6. 화면 라우팅 & 무조건 가로 자이로 감지 엔진
@@ -18,8 +23,8 @@
 // ========================================================
 const GOOGLE_DB_URL = "https://script.google.com/macros/s/AKfycbw1fjoUYoKQOHNNatPY_8q8X-1ogUV7iaFsIMpYioStlVX1SZK9hYiY32P-bGv7GUVoBw/exec";
 const APP_NAME = "photoist Pro";
-const APP_VERSION = "v1.4";
-const ADMIN_MASTER_PW = "0000";
+const APP_VERSION = "v1.5";
+// 관리자 비밀번호는 더 이상 코드에 적지 않음 (lock.js → 서버에서 확인)
 
 const FILTER_PRESETS = {
   normal: { name: '원본', bright: 100, contrast: 100, saturate: 100 },
@@ -246,7 +251,7 @@ function closeUpdateNoticeModal() {
 }
 
 // ========================================================
-// 3. 5초 롱프레스 관리자 모드 (공지/후기 삭제)
+// 3. 5초 롱프레스 관리자 모드 (서버 확인 관리자 비밀번호, 공지/후기 삭제)
 // ========================================================
 let adminPressTimer = null;
 
@@ -280,37 +285,34 @@ function setupAdminLongPressTrigger() {
   logo.addEventListener('touchcancel', cancelPress);
 }
 
+// 관리자 비밀번호는 lock.js 창에서 입력 → 서버가 확인 (처음이면 만들기 창이 뜸)
 function openAdminModal() {
-  const modal = document.getElementById('adminModal');
-  const gate = document.getElementById('adminAuthGate');
-  const panel = document.getElementById('adminDashboardPanel');
-  const pwInput = document.getElementById('adminPwInput');
-
-  if (modal) modal.classList.remove('hidden');
-  if (gate) gate.classList.remove('hidden');
-  if (panel) panel.classList.add('hidden');
-  if (pwInput) { pwInput.value = ''; pwInput.focus(); }
+  if (!window.Lock) { alert("잠금 부품(lock.js)을 불러오지 못했습니다. 새로고침해 주세요."); return; }
+  Lock.requireAdmin().then(ok => {
+    if (!ok) return;
+    const modal = document.getElementById('adminModal');
+    if (modal) modal.classList.remove('hidden');
+    document.getElementById('adminAuthGate')?.classList.add('hidden');
+    document.getElementById('adminDashboardPanel')?.classList.remove('hidden');
+    triggerHaptic('heavy');
+    initAdminDashboard();
+  });
 }
 
 function closeAdminModal() {
   document.getElementById('adminModal')?.classList.add('hidden');
 }
 
+// 예전 [관리자 승인] 버튼과의 호환용
 function submitAdminPassword() {
-  const input = document.getElementById('adminPwInput');
-  if (!input) return;
-  const pw = input.value.trim();
+  openAdminModal();
+}
 
-  if (pw === ADMIN_MASTER_PW) {
-    triggerHaptic('heavy');
-    document.getElementById('adminAuthGate')?.classList.add('hidden');
-    document.getElementById('adminDashboardPanel')?.classList.remove('hidden');
-    initAdminDashboard();
-  } else {
-    alert("관리자 비밀번호가 일치하지 않습니다.");
-    input.value = '';
-    input.focus();
-  }
+// 관리자 화면 닫기 + 관리자 로그인 해제 (행사장 아이패드에 관리자 권한이 남지 않게)
+function lockAdminAndClose() {
+  if (window.Lock) Lock.clearAdmin();
+  closeAdminModal();
+  showToast("관리자 모드를 잠갔습니다.");
 }
 
 function initAdminDashboard() {
@@ -3062,14 +3064,22 @@ function updateAppVh() {
   document.documentElement.style.setProperty('--app-vh', `${vh}px`);
 }
 
+function isTrustedPhotoUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && /(^|\.)(google\.com|googleusercontent\.com)$/.test(u.hostname);
+  } catch (e) { return false; }
+}
+
 // 🌟 URL 쿼리 감지: 스마트폰 QR 스캔 접속 시 사진만 즉시 표출
 function checkUrlQueryForPixxViewer() {
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get('view') === 'pixx' || urlParams.get('id')) {
     const remoteImg = urlParams.get('img');
 
-    if (remoteImg) {
-      currentMediaBlobs.photoUrl = decodeURIComponent(remoteImg);
+    // 구글 드라이브·구글 사진 주소만 허용 (다른 사이트 주소를 넣은 가짜 QR 방지)
+    if (remoteImg && isTrustedPhotoUrl(remoteImg)) {
+      currentMediaBlobs.photoUrl = remoteImg;
     }
 
     // 스마트폰 접속 환경: 비디오 플레이어 및 복잡한 버튼 숨기고 '사진' 전용 뷰어 자동 활성화
