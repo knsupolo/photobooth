@@ -46,17 +46,25 @@
       const chunks = [];
       rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
       rec.onerror = e => reject((e && e.error) || new Error('녹화 중 오류'));
-      rec.onstop = () => {
+      let done = false;
+      const finish = () => {
+        if (done) return; done = true;
         stream.getTracks().forEach(t => t.stop());
         const blob = new Blob(chunks, { type: mime.split(';')[0] });
         if (!blob.size) reject(new Error('영상이 비어 있어요')); else resolve(blob);
       };
+      rec.onstop = finish;
       drawAt(0);
       rec.start(250);
       const t0 = performance.now();
       const step = () => {
         const el = performance.now() - t0;
-        if (el >= totalMs) { drawAt(totalMs); onProgress && onProgress(1); setTimeout(() => { try { rec.stop(); } catch (e) {} }, 150); return; }
+        if (el >= totalMs) {
+          drawAt(totalMs); onProgress && onProgress(1);
+          setTimeout(() => { try { rec.requestData(); } catch (e) {} try { rec.stop(); } catch (e) {} }, 150);
+          setTimeout(finish, 3500);   // 일부 사파리에서 '녹화 끝' 신호가 안 오는 문제 대비
+          return;
+        }
         drawAt(el); onProgress && onProgress(el / totalMs);
         requestAnimationFrame(step);
       };
