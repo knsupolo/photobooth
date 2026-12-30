@@ -1,7 +1,7 @@
 /* ============================================================
- * app.js — 포토이스트 네컷 v1.0.2 (2026-12-30)
+ * app.js — 포토이스트 네컷 v1.1.0 (2026-12-30)
  * ------------------------------------------------------------
- * 흐름: 홈 → 촬영(6컷) → 사진 고르기(4칸 자동 채움) → 프레임 고르기 → 완성(저장·공유)
+ * 흐름: 홈 → 촬영(6컷) → 사진 고르기(4칸 자동 채움) → 프레임 고르기 → 완성(저장·공유) → 영상 2종(선택)
  * ▶ 사진은 이 기기 안(IndexedDB, store.js)에만 저장. 서버로 보내지 않음.
  * ▶ 원본 6컷은 저장하지 않고, 완성본 1장 + 작은 미리보기만 저장(용량 절약).
  * ▶ 설정(화면 디자인·타이머 등 작은 값)은 localStorage에 저장.
@@ -9,7 +9,7 @@
  * ============================================================ */
 (function () {
   'use strict';
-  const VERSION = '1.0.2';
+  const VERSION = '1.1.0';
   const $ = id => document.getElementById(id);
   const DEMO = /[?&]demo=1/.test(location.search);
 
@@ -33,6 +33,8 @@
     layout: settings.layout, frameId: settings.frameId, filter: settings.filter, cat: '기본', showDate: true, caption: '',
     savedId: null, savedBlob: null, fav: false,
     stream: null, running: false, paused: false, abort: false, wake: null,
+    frames: [], shotTimes: [], t0: 0, pausedMs: 0, pauseAt: 0, sampler: null, sampling: false,   // 영상용 장면 모으기
+    videos: {}, videoBusy: false,
     gallery: [], galFilter: 'all', selectMode: false, selected: new Set(), viewId: null
   };
   function resetOffsets() { state.offsets = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 })); }
@@ -46,7 +48,7 @@
   function fmtDate(ts) { const d = new Date(ts); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
   function fileStamp() { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`; }
   function mb(n) { return n == null ? '?' : (n / 1048576).toFixed(n > 1048576 * 100 ? 0 : 1) + 'MB'; }
-  const urls = { home: [], gal: [], view: [], done: [] };
+  const urls = { home: [], gal: [], view: [], done: [], vid: [] };
   function url(group, blob) { const u = URL.createObjectURL(blob); urls[group].push(u); return u; }
   function freeUrls(group) { urls[group].forEach(u => URL.revokeObjectURL(u)); urls[group] = []; }
   function canvasToBlob(cv, type, q) { return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('그림 만들기 실패')), type || 'image/jpeg', q || 0.92)); }
@@ -169,33 +171,56 @@
   }
 
   // 연습용 그림 (주소에 ?demo=1 일 때)
-  function demoShot(i) {
+  function demoShot(i, phase) {
     const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 900; const c = cv.getContext('2d');
+    const dx = Math.sin((phase || 0) * 6.28) * 120, dy = Math.cos((phase || 0) * 6.28) * 40;
     const cols = [['#5b6b8c', '#2c3550'], ['#8c6b5b', '#4a3426'], ['#5b8c7a', '#26473d'], ['#8c5b7f', '#472640'], ['#8c875b', '#4a4526'], ['#5b7f8c', '#26404a']][i % 6];
     const g = c.createLinearGradient(0, 0, 1200, 900); g.addColorStop(0, cols[0]); g.addColorStop(1, cols[1]); c.fillStyle = g; c.fillRect(0, 0, 1200, 900);
-    c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(420, 420, 110, 0, 7); c.fill(); c.beginPath(); c.arc(800, 400, 120, 0, 7); c.fill();
-    c.fillRect(260, 600, 320, 300); c.fillRect(640, 590, 330, 310);
+    c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(420 + dx, 420 + dy, 110, 0, 7); c.fill(); c.beginPath(); c.arc(800 - dx, 400 - dy, 120, 0, 7); c.fill();
+    c.fillRect(260 + dx, 600 + dy, 320, 300); c.fillRect(640 - dx, 590 - dy, 330, 310);
     c.fillStyle = '#fff'; c.font = '800 90px sans-serif'; c.fillText('연습 ' + (i + 1), 60, 120);
     return cv;
   }
 
-  function capture() {
-    let cv;
-    if (DEMO) cv = demoShot(state.shots.length);
-    else {
-      const v = $('video'); const vw = v.videoWidth, vh = v.videoHeight; if (!vw || !vh) return false;
-      const crop = settings.fov === 'normal' ? 0.75 : 1;   // 1x = 가운데를 당겨서 찍기
-      const sw = vw * crop, sh = vh * crop, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
-      const sc = Math.min(1, 1600 / Math.max(sw, sh));
-      cv = document.createElement('canvas'); cv.width = Math.round(sw * sc); cv.height = Math.round(sh * sc);
-      const c = cv.getContext('2d');
-      if (settings.facing === 'user' && settings.mirror) { c.translate(cv.width, 0); c.scale(-1, 1); }
-      c.drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  // 카메라 화면 한 장을 그림으로 (maxEdge: 긴 쪽 최대 크기)
+  function grab(maxEdge) {
+    if (DEMO) {
+      const d = demoShot(state.shots.length, (vt() % 2000) / 2000);
+      if (maxEdge >= 1200) return d;
+      const s = maxEdge / 1200, c = document.createElement('canvas'); c.width = maxEdge; c.height = Math.round(900 * s); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); return c;
     }
+    const v = $('video'); const vw = v.videoWidth, vh = v.videoHeight; if (!vw || !vh) return null;
+    const crop = settings.fov === 'normal' ? 0.75 : 1;   // 1x = 가운데를 당겨서 찍기
+    const sw = vw * crop, sh = vh * crop, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+    const sc = Math.min(1, maxEdge / Math.max(sw, sh));
+    const cv = document.createElement('canvas'); cv.width = Math.round(sw * sc); cv.height = Math.round(sh * sc);
+    const c = cv.getContext('2d');
+    if (settings.facing === 'user' && settings.mirror) { c.translate(cv.width, 0); c.scale(-1, 1); }
+    c.drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    return cv;
+  }
+  function capture() {
+    const cv = grab(1600); if (!cv) return false;
     state.shots.push(cv);
     state.shotThumbs.push(thumbURL(cv));
+    state.shotTimes.push(vt());
     return true;
   }
+
+  /* 영상용 장면 모으기: 0.1초마다 작은 사진(긴 쪽 640px)으로. 멈춘 동안은 안 모음 */
+  function vt() { const now = performance.now(); return now - state.t0 - state.pausedMs - (state.paused ? now - state.pauseAt : 0); }
+  const MAX_FRAMES = 1500;   // 약 2분 30초 분량 (메모리 보호)
+  function startSampler() {
+    stopSampler();
+    if (!Video.supported()) return;
+    state.sampler = setInterval(() => {
+      if (state.paused || state.sampling || state.frames.length >= MAX_FRAMES) return;
+      const cv = grab(640); if (!cv) return;
+      const t = vt(); state.sampling = true;
+      cv.toBlob(b => { state.sampling = false; if (b) state.frames.push({ t, blob: b }); }, 'image/jpeg', 0.72);
+    }, 100);
+  }
+  function stopSampler() { if (state.sampler) { clearInterval(state.sampler); state.sampler = null; } }
   function thumbURL(cv) { const t = document.createElement('canvas'); const s = 360 / Math.max(cv.width, cv.height); t.width = Math.round(cv.width * s); t.height = Math.round(cv.height * s); t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', 0.7); }
 
   async function countdown(n) {
@@ -213,6 +238,8 @@
   async function runSequence() {
     if (state.running) return;
     state.running = true; state.paused = false; state.abort = false;
+    if (!state.shots.length) { state.frames = []; state.shotTimes = []; state.t0 = performance.now(); state.pausedMs = 0; }
+    startSampler();
     audio();
     let fails = 0;
     while (state.shots.length < 6) {
@@ -231,26 +258,28 @@
       await sleep(700);
     }
     state.running = false;
+    setTimeout(stopSampler, 400);
     renderShotGrid();
     if (!state.abort && state.shots.length >= 6) { stopCamera(); goPick(); }
   }
 
   async function openShoot() {
     state.shots = []; state.shotThumbs = []; resetOffsets(); state.slots = [0, 1, 2, 3]; state.activeSlot = 0;
+    state.frames = []; state.shotTimes = []; stopSampler();
     $('poseTip').textContent = '준비되면 동그란 버튼을 눌러요'; $('countdown').textContent = '';
     show('shoot'); renderShotGrid();
     await startCamera();
   }
   function closeShoot() {
     if (state.shots.length > 0 && !confirm('찍은 사진을 버리고 나갈까요?')) return;
-    state.abort = true; state.running = false; stopCamera(); show('home'); refreshHome();
+    state.abort = true; state.running = false; stopSampler(); state.frames = []; stopCamera(); show('home'); refreshHome();
   }
 
   /* ---------- 7. 사진 불러오기 (카메라 없이 만들기) ---------- */
   async function importFiles(files) {
     const list = Array.from(files || []).filter(f => /^image\//.test(f.type)).slice(0, 6);
     if (!list.length) { toast('사진을 골라 주세요'); return; }
-    state.shots = []; state.shotThumbs = [];
+    state.shots = []; state.shotThumbs = []; state.frames = []; state.shotTimes = [];
     for (const f of list) {
       try {
         const img = await loadImage(f);
@@ -355,10 +384,63 @@
       $('btnDoneFav').setAttribute('aria-pressed', 'false');
       $('doneMsg').textContent = '이 기기에 저장했어요. 사진 앱에 넣으려면 아래 버튼을 눌러요';
       $('btnReframe').hidden = false;
+      state.videos = {}; renderVideoBox();
       show('done');
     } catch (e) {
       toast('저장하지 못했어요: ' + (e && e.name === 'QuotaExceededError' ? '저장 공간이 부족해요. 백업 후 오래된 사진을 지워 주세요' : e.message), 4500);
     } finally { btn.disabled = false; }
+  }
+
+  /* ---------- 9-1. 움직이는 네컷 (영상 2종) ---------- */
+  const VKIND = { cut: '컷 영상', tl: '타임랩스' };
+  function canMakeVideo() { return state.frames.length > 10 && state.shotTimes.length >= 6 && Video.supported(); }
+  function renderVideoBox() {
+    const box = $('videoBox');
+    const hasFrames = state.frames.length > 10 && state.shotTimes.length >= 6;
+    box.hidden = !hasFrames;
+    if (!hasFrames) return;
+    const ok = Video.supported();
+    $('btnMakeVideos').hidden = !ok || state.videoBusy || (state.videos.cut && state.videos.tl);
+    $('videoHint').textContent = !ok ? '이 브라우저에서는 영상 만들기가 안 돼요. 아이패드·아이폰은 사파리 최신 버전에서 돼요.'
+      : (state.videos.cut && state.videos.tl) ? '영상 2개를 이 기기에 저장했어요. 사진 앱에 넣으려면 저장·공유를 눌러요.'
+      : '찍을 때 모아 둔 장면으로 컷 영상과 타임랩스를 만들어요. 20초쯤 걸리니 화면을 켜 둬 주세요.';
+    freeUrls('vid');
+    const list = $('videoList'); list.innerHTML = '';
+    ['cut', 'tl'].forEach(k => {
+      const b = state.videos[k]; if (!b) return;
+      const item = document.createElement('div'); item.className = 'video-item';
+      item.innerHTML = `<b>${VKIND[k]}</b><video playsinline muted loop autoplay controls src="${url('vid', b)}"></video>`;
+      const sb = document.createElement('button'); sb.className = 'btn'; sb.innerHTML = '<svg class="ic"><use href="#i-share"/></svg>저장 · 공유';
+      sb.onclick = () => shareFiles([{ blob: b, name: `포토이스트네컷_${k === 'cut' ? '컷영상' : '타임랩스'}_${fileStamp()}.${Video.ext(b.type)}` }]);
+      item.appendChild(sb); list.appendChild(item);
+    });
+  }
+  async function makeVideos() {
+    if (state.videoBusy || !state.savedId || !canMakeVideo()) return;
+    state.videoBusy = true; renderVideoBox();
+    const prog = $('videoProgress'), txt = $('videoProgText'), cv = $('videoCanvas');
+    prog.hidden = false;
+    try { if ('wakeLock' in navigator && !state.wake) state.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+    const d = { frames: state.frames, shotTimes: state.shotTimes, slots: state.slots.slice(), offsets: state.offsets.map(o => ({ x: o.x, y: o.y })), shots: state.shots,
+      opt: { frameId: state.frameId, layout: state.layout, filter: state.filter, caption: state.caption, showDate: state.showDate } };
+    const pid = state.savedId;
+    try {
+      for (const k of ['cut', 'tl']) {
+        if (state.videos[k]) continue;
+        const fn = k === 'cut' ? Video.makeCut : Video.makeTimelapse;
+        const blob = await fn(cv, d, (p, label) => { txt.textContent = `${VKIND[k]}: ${label} ${Math.round(p * 100)}%`; });
+        state.videos[k] = blob;
+        await Store.putVideo(pid, k, blob);
+        renderVideoBox();
+      }
+      toast('영상 2개를 만들어 저장했어요');
+    } catch (e) {
+      toast('영상을 만들지 못했어요: ' + (e && e.name === 'QuotaExceededError' ? '저장 공간이 부족해요' : (e && e.message || e)), 4500);
+    } finally {
+      state.videoBusy = false; prog.hidden = true;
+      if (state.wake) { try { state.wake.release(); } catch (e) {} state.wake = null; }
+      renderVideoBox();
+    }
   }
 
   /* ---------- 10. 공유·내려받기 ---------- */
@@ -392,7 +474,7 @@
     list.forEach(p => {
       const b = document.createElement('button'); b.className = 'gal-item' + (state.selected.has(p.id) ? ' sel' : '');
       b.setAttribute('aria-label', fmtDate(p.created) + (p.fav ? ', 찜' : '') + (state.selectMode ? (state.selected.has(p.id) ? ', 골라짐' : ', 안 골라짐') : ''));
-      b.innerHTML = `<img alt="" src="${p.thumb ? url('gal', p.thumb) : ''}">` + (p.fav ? '<span class="fav"><svg class="ic"><use href="#i-star"/></svg></span>' : '') + (state.selectMode ? '<span class="mark"></span>' : '');
+      b.innerHTML = `<img alt="" src="${p.thumb ? url('gal', p.thumb) : ''}">` + (p.fav ? '<span class="fav"><svg class="ic"><use href="#i-star"/></svg></span>' : '') + (p.videos && p.videos.length ? '<span class="vbadge">영상</span>' : '') + (state.selectMode ? '<span class="mark"></span>' : '');
       b.onclick = () => {
         if (state.selectMode) { state.selected.has(p.id) ? state.selected.delete(p.id) : state.selected.add(p.id); renderGallery(); }
         else openViewer(p.id);
@@ -407,12 +489,25 @@
   async function openViewer(id) {
     const p = await Store.getPhoto(id); if (!p) { toast('사진을 찾지 못했어요'); return; }
     state.viewId = id; freeUrls('view');
-    $('viewImg').src = url('view', p.image); $('viewDate').textContent = fmtDate(p.created);
+    state.view = { photo: p.image, cut: await Store.getVideo(id, 'cut').catch(() => null), tl: await Store.getVideo(id, 'tl').catch(() => null), cur: 'photo' };
+    const tabs = $('viewTabs'); tabs.innerHTML = '';
+    if (state.view.cut || state.view.tl) {
+      [['photo', '사진'], ['cut', '컷 영상'], ['tl', '타임랩스']].forEach(([k, n]) => { if (k !== 'photo' && !state.view[k]) return; tabs.appendChild(chipBtn(n, k === 'photo', () => showViewKind(k))); });
+    }
+    showViewKind('photo');
+    $('viewDate').textContent = fmtDate(p.created);
     $('btnViewFav').setAttribute('aria-pressed', p.fav ? 'true' : 'false');
     $('btnViewDelete').hidden = settings.event;
     $('viewer').hidden = false;
   }
-  function closeViewer() { $('viewer').hidden = true; freeUrls('view'); state.viewId = null; }
+  function showViewKind(k) {
+    state.view.cur = k;
+    const img = $('viewImg'), vid = $('viewVid');
+    if (k === 'photo') { img.hidden = false; vid.hidden = true; vid.pause(); img.src = url('view', state.view.photo); }
+    else { img.hidden = true; vid.hidden = false; vid.src = url('view', state.view[k]); vid.play().catch(() => {}); }
+    $('viewTabs').querySelectorAll('.chip').forEach((b, i) => { const on = ['photo', 'cut', 'tl'].filter(x => x === 'photo' || state.view[x])[i] === k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  }
+  function closeViewer() { $('viewer').hidden = true; const v = $('viewVid'); v.pause(); v.removeAttribute('src'); freeUrls('view'); state.viewId = null; state.view = null; }
 
   /* ---------- 12. 설정·백업 ---------- */
   async function openSettings() {
@@ -421,7 +516,9 @@
     $('settings').hidden = false;
     const info = await Store.storageInfo();
     let n = 0, bytes = 0; try { const l = await Store.listPhotos(); n = l.length; l.forEach(p => bytes += p.size || 0); } catch (e) {}
-    $('storageText').textContent = `사진 ${n}장 · 약 ${mb(bytes)}` + (info.quota ? ` (이 기기에서 쓸 수 있는 공간 약 ${mb(info.quota - (info.usage || 0))} 남음)` : '');
+    let vb = { count: 0, bytes: 0 }; try { vb = await Store.videoBytes(); } catch (e) {}
+    bytes += vb.bytes;
+    $('storageText').textContent = `사진 ${n}장` + (vb.count ? ` · 영상 ${vb.count}개` : '') + ` · 약 ${mb(bytes)}` + (info.quota ? ` (이 기기에서 쓸 수 있는 공간 약 ${mb(info.quota - (info.usage || 0))} 남음)` : '');
     $('persistText').textContent = info.persisted === true ? '이 기기가 사진을 지우지 않고 보관하기로 했어요.' : info.persisted === false ? '기기 공간이 부족하면 브라우저가 지울 수도 있어요. 홈 화면에 추가해서 쓰고 백업해 두세요.' : '';
     let last = null; try { last = await Store.kvGet('lastBackup'); } catch (e) {}
     $('lastBackupText').textContent = last ? '마지막 백업: ' + fmtDate(last) : '아직 백업한 적이 없어요';
@@ -463,7 +560,11 @@
       if (!DEMO && !state.stream) { toast('카메라가 켜져 있지 않아요. 홈의 "사진 불러와서 만들기"를 써 보세요', 3500); return; }
       runSequence();
     }
-    else { state.paused = !state.paused; renderShotGrid(); toast(state.paused ? '잠깐 멈췄어요' : '이어서 찍어요'); }
+    else {
+      if (!state.paused) { state.pauseAt = performance.now(); state.paused = true; }
+      else { state.pausedMs += performance.now() - state.pauseAt; state.paused = false; }
+      renderShotGrid(); toast(state.paused ? '잠깐 멈췄어요' : '이어서 찍어요');
+    }
   };
   $('btnShootClose').onclick = closeShoot;
   $('btnFlip').onclick = async () => { if (state.running && !state.paused) return toast('멈춘 뒤에 바꿀 수 있어요'); settings.facing = settings.facing === 'user' ? 'environment' : 'user'; saveSettings(); await startCamera(); };
@@ -479,9 +580,10 @@
 
   $('btnShare').onclick = () => state.savedBlob && shareFiles([{ blob: state.savedBlob, name: `포토이스트네컷_${fileStamp()}.jpg` }]);
   $('btnDoneFav').onclick = async () => { if (!state.savedId) return; state.fav = !state.fav; await Store.setFav(state.savedId, state.fav); $('btnDoneFav').setAttribute('aria-pressed', state.fav ? 'true' : 'false'); toast(state.fav ? '찜했어요' : '찜을 뺐어요'); };
-  $('btnAgain').onclick = () => openShoot();
-  $('btnReframe').onclick = () => { if (!state.shots.length) return; goEdit(); toast('다시 저장하면 새 사진으로 하나 더 저장돼요'); };
-  $('btnDoneHome').onclick = () => { show('home'); refreshHome(); };
+  $('btnAgain').onclick = () => { if (state.videoBusy) return toast('영상을 다 만든 뒤에 눌러 주세요'); openShoot(); };
+  $('btnMakeVideos').onclick = makeVideos;
+  $('btnReframe').onclick = () => { if (!state.shots.length) return; if (state.videoBusy) return toast('영상을 다 만든 뒤에 눌러 주세요'); goEdit(); toast('다시 저장하면 새 사진으로 하나 더 저장돼요'); };
+  $('btnDoneHome').onclick = () => { if (state.videoBusy) return toast('영상을 다 만든 뒤에 나갈 수 있어요'); show('home'); refreshHome(); };
 
   $('btnGalBack').onclick = () => { show('home'); refreshHome(); };
   $('btnSelect').onclick = () => { state.selectMode = !state.selectMode; state.selected.clear(); renderGallery(); };
@@ -499,7 +601,10 @@
     toast(`${state.selected.size}장을 지웠어요`); state.selected.clear(); state.selectMode = false; renderGallery();
   };
   $('btnViewClose').onclick = closeViewer;
-  $('btnViewShare').onclick = async () => { const p = await Store.getPhoto(state.viewId); if (p) shareFiles([{ blob: p.image, name: `포토이스트네컷_${fileStamp()}.jpg` }]); };
+  $('btnViewShare').onclick = () => {
+    if (!state.view) return; const k = state.view.cur, b = state.view[k]; if (!b) return;
+    shareFiles([{ blob: b, name: k === 'photo' ? `포토이스트네컷_${fileStamp()}.jpg` : `포토이스트네컷_${k === 'cut' ? '컷영상' : '타임랩스'}_${fileStamp()}.${Video.ext(b.type)}` }]);
+  };
   $('btnViewFav').onclick = async () => { const on = $('btnViewFav').getAttribute('aria-pressed') !== 'true'; await Store.setFav(state.viewId, on); $('btnViewFav').setAttribute('aria-pressed', on ? 'true' : 'false'); toast(on ? '찜했어요' : '찜을 뺐어요'); if ($('gallery').classList.contains('active')) renderGallery(); };
   $('btnViewDelete').onclick = async () => {
     if (!confirm('이 사진을 이 기기에서 지울까요? 되돌릴 수 없어요.')) return;

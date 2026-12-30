@@ -264,12 +264,18 @@
       if (src && scale === 1) applyFilter(ctx, cell, flt);
       else if (src && flt.id !== 'normal') { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); applyFilter(ctx, { x: cell.x * scale, y: cell.y * scale, w: cell.w * scale, h: cell.h * scale }, flt); ctx.restore(); }
     });
-    // 3) 장식
+    // 3) 장식 + 4) 글씨
+    drawOver(ctx, f, G, geo, opt);
+    return cv;
+  }
+
+  // 장식과 글씨(문구·날짜) 그리기 — 사진 위에 올라가는 부분
+  function drawOver(ctx, f, G, geo, opt) {
     if (f.deco) { ctx.save(); f.deco(G); ctx.restore(); }
-    // 4) 글씨 (문구 + 날짜)
     const t = geo.text;
     const brand = (opt.caption && opt.caption.trim()) || f.brand;
     const family = f.serif ? SERIF : FONT;
+    ctx.save();
     ctx.fillStyle = f.text; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const big = f.serif ? 58 : 46;
     const fs = fitText(ctx, brand, t.w - 120, big, f.serif ? 700 : 800, family);
@@ -279,9 +285,47 @@
     if (opt.showDate) {
       ctx.font = `600 26px ${FONT}`; ctx.globalAlpha = 0.85;
       ctx.fillText(opt.dateText || today(), t.w / 2, cy + fs / 2 + 26);
-      ctx.globalAlpha = 1;
     }
-    return cv;
+    ctx.restore();
+  }
+
+  /* ---------- 영상용: 바탕층 / 장식·글씨층 / 칸 위치를 따로 만들어 둠 ----------
+   * 영상은 1초에 30장을 그려야 해서, 바뀌지 않는 부분은 미리 그려 두고
+   * 칸 안 영상만 바꿔 그린다. 두 줄 인쇄는 영상에서는 세로 4컷 한 줄로 만든다. */
+  function layers(opt, scale) {
+    const f = getFrame(opt.frameId);
+    const layout = opt.layout === 'grid' ? 'grid' : 'strip';
+    const geo = geometry(f, layout);
+    const W = Math.round(geo.W * scale / 2) * 2, H = Math.round(geo.H * scale / 2) * 2;   // 영상은 짝수 크기여야 함
+    const sx = W / geo.W, sy = H / geo.H;
+    const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.scale(sx, sy); return [c, x]; };
+    const [bg, bctx] = mk();
+    const G1 = { ctx: bctx, W: geo.W, H: geo.H, cells: geo.cells, inCell: () => false };
+    if (f.bgDraw) f.bgDraw(G1); else { bctx.fillStyle = f.bg; bctx.fillRect(0, 0, geo.W, geo.H); }
+    const [over, octx] = mk();
+    const G2 = { ctx: octx, W: geo.W, H: geo.H, cells: geo.cells, inCell: (x, y) => geo.cells.some(c => x > c.x - 10 && x < c.x + c.w + 10 && y > c.y - 10 && y < c.y + c.h + 10) };
+    drawOver(octx, f, G2, geo, opt);
+    const cells = geo.cells.map(c => ({ x: Math.round(c.x * sx), y: Math.round(c.y * sy), w: Math.round(c.w * sx), h: Math.round(c.h * sy) }));
+    return { W, H, bg, over, cells, radius: (f.radius || 0) * sx };
+  }
+  // 한 칸 크기 그림 만들기 (위치 맞춤 + 필터까지 미리 적용)
+  function cellImage(src, w, h, off, filterId) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    drawCover(x, src, { x: 0, y: 0, w, h }, off);
+    applyFilter(x, { x: 0, y: 0, w, h }, FILTERS.find(f => f.id === filterId) || FILTERS[0]);
+    return c;
+  }
+  // 영상 한 장면 그리기: imgs = 칸별 그림(cellImage로 만든 것)
+  function composeVideoFrame(ctx, L, imgs) {
+    ctx.drawImage(L.bg, 0, 0);
+    L.cells.forEach((c, i) => {
+      const im = imgs[i]; if (!im) return;
+      ctx.save(); rr(ctx, c.x, c.y, c.w, c.h, L.radius); ctx.clip();
+      ctx.drawImage(im, c.x, c.y, c.w, c.h);
+      ctx.restore();
+    });
+    ctx.drawImage(L.over, 0, 0);
   }
 
   // 전체 그리기: 두 줄 인쇄는 세로 4컷 두 장을 나란히 + 가운데 자르는 선
@@ -301,5 +345,5 @@
   function today() { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; }
   function getFrame(id) { return FRAMES.find(f => f.id === id) || FRAMES[0]; }
 
-  window.Frames = { FRAMES, CATS, FILTERS, LAYOUTS, render, geometry, getFrame, today };
+  window.Frames = { FRAMES, CATS, FILTERS, LAYOUTS, render, geometry, getFrame, today, layers, cellImage, composeVideoFrame };
 })();

@@ -14,7 +14,7 @@
 (function () {
   'use strict';
   const DB_NAME = 'photoist4cut';   // 같은 주소의 다른 앱과 겹치지 않는 이름
-  const DB_VER = 1;
+  const DB_VER = 2;   // 2: 영상 저장 칸(videos) 추가
   let dbPromise = null;
 
   // 데이터베이스 열기 (처음이면 표 만들기)
@@ -30,6 +30,8 @@
           s.createIndex('created', 'created');
         }
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        // 영상: 사진 1장에 '컷 영상(cut)'·'타임랩스(tl)' 최대 2개. 키 = 사진id:종류
+        if (!db.objectStoreNames.contains('videos')) db.createObjectStore('videos', { keyPath: 'key' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => { dbPromise = null; reject(req.error); };
@@ -77,8 +79,26 @@
   // 목록 (최신 순). 큰 원본은 빼고 미리보기만 돌려준다.
   async function listPhotos() {
     const all = (await tx('photos', 'readonly', s => s.getAll())) || [];
+    let vkeys = [];
+    try { vkeys = (await tx('videos', 'readonly', s => s.getAllKeys())) || []; } catch (e) {}
+    const vmap = {};
+    vkeys.forEach(k => { const [pid, kind] = String(k).split(':'); (vmap[pid] = vmap[pid] || []).push(kind); });
     all.sort((a, b) => b.created - a.created);
-    return all.map(r => ({ id: r.id, created: r.created, fav: r.fav, frameId: r.frameId, layout: r.layout, size: r.size, thumb: recToBlob(r.thumb) }));
+    return all.map(r => ({ id: r.id, created: r.created, fav: r.fav, frameId: r.frameId, layout: r.layout, size: r.size, thumb: recToBlob(r.thumb), videos: vmap[r.id] || [] }));
+  }
+
+  // 영상 저장/읽기
+  async function putVideo(photoId, kind, blob) {
+    const rec = { key: photoId + ':' + kind, photoId, kind, created: Date.now(), size: blob.size, buf: await blob.arrayBuffer(), type: blob.type || 'video/mp4' };
+    await tx('videos', 'readwrite', s => s.put(rec));
+  }
+  async function getVideo(photoId, kind) {
+    const r = await tx('videos', 'readonly', s => s.get(photoId + ':' + kind));
+    return r ? new Blob([r.buf], { type: r.type }) : null;
+  }
+  async function videoBytes() {
+    const all = (await tx('videos', 'readonly', s => s.getAll())) || [];
+    let n = 0; all.forEach(r => n += r.size || 0); return { count: all.length, bytes: n };
   }
 
   async function getPhoto(id) {
@@ -99,7 +119,10 @@
     });
   }
 
-  async function deletePhoto(id) { await tx('photos', 'readwrite', s => s.delete(id)); }
+  async function deletePhoto(id) {
+    await tx('photos', 'readwrite', s => s.delete(id));
+    try { await tx('videos', 'readwrite', s => { s.delete(id + ':cut'); return s.delete(id + ':tl'); }); } catch (e) {}
+  }
   async function hasPhoto(id) { return !!(await tx('photos', 'readonly', s => s.getKey(id))); }
 
   // 작은 설정값 저장 (마지막 백업 날짜 등)
@@ -187,11 +210,20 @@
   // 갤러리 전체 → 백업 zip Blob
   async function exportBackup() {
     const all = (await tx('photos', 'readonly', s => s.getAll())) || [];
+    let vids = [];
+    try { vids = (await tx('videos', 'readonly', s => s.getAll())) || []; } catch (e) {}
     const files = [], index = [];
     for (const r of all) {
       files.push({ name: 'photos/' + r.id + '.jpg', data: new Uint8Array(r.image.buf) });
       files.push({ name: 'thumbs/' + r.id + '.jpg', data: new Uint8Array(r.thumb.buf) });
-      index.push({ id: r.id, created: r.created, fav: r.fav, frameId: r.frameId, layout: r.layout });
+      const vlist = [];
+      vids.filter(v => v.photoId === r.id).forEach(v => {
+        const ext = /mp4/.test(v.type) ? 'mp4' : 'webm';
+        const name = 'videos/' + r.id + '_' + v.kind + '.' + ext;
+        files.push({ name, data: new Uint8Array(v.buf) });
+        vlist.push({ kind: v.kind, type: v.type, file: name });
+      });
+      index.push({ id: r.id, created: r.created, fav: r.fav, frameId: r.frameId, layout: r.layout, videos: vlist });
     }
     files.unshift({ name: 'index.json', data: new TextEncoder().encode(JSON.stringify({ app: 'photoist-4cut', version: 1, count: index.length, photos: index })) });
     return { blob: makeZip(files), count: index.length };
@@ -209,10 +241,11 @@
       if (!img || !th) { skipped++; continue; }
       if (await hasPhoto(m.id)) { skipped++; continue; }
       await addPhoto(new Blob([img], { type: 'image/jpeg' }), new Blob([th], { type: 'image/jpeg' }), m);
+      for (const v of (m.videos || [])) { if (z[v.file] && (v.kind === 'cut' || v.kind === 'tl')) await putVideo(m.id, v.kind, new Blob([z[v.file]], { type: v.type || 'video/mp4' })); }
       added++;
     }
     return { added, skipped };
   }
 
-  window.Store = { openDB, addPhoto, listPhotos, getPhoto, setFav, deletePhoto, kvGet, kvSet, storageInfo, askPersist, exportBackup, importBackup, _makeZip: makeZip, _readZip: readZip, _crc32: crc32 };
+  window.Store = { openDB, addPhoto, listPhotos, getPhoto, setFav, deletePhoto, putVideo, getVideo, videoBytes, kvGet, kvSet, storageInfo, askPersist, exportBackup, importBackup, _makeZip: makeZip, _readZip: readZip, _crc32: crc32 };
 })();
