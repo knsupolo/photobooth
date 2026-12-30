@@ -1,7 +1,7 @@
 /* sw.js — 인터넷 없이도 앱이 열리게 앱 파일을 기기에 담아 둠 (사진은 여기 없음, IndexedDB에 있음)
    앱을 고치면 CACHE 이름의 버전을 올려야 새 파일로 바뀐다. */
-const CACHE = 'photoist-4cut-v1.2.0';
-const FILES = ['./', './index.html', './style.css?v=1.2.0', './store.js?v=1.2.0', './frames.js?v=1.2.0', './app.js?v=1.2.0', './video.js?v=1.2.0', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const CACHE = 'photoist-4cut-v1.2.1';
+const FILES = ['./', './index.html', './style.css?v=1.2.1', './store.js?v=1.2.1', './frames.js?v=1.2.1', './app.js?v=1.2.1', './video.js?v=1.2.1', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   // 이 앱의 예전 버전 저장분만 지움 (같은 주소의 다른 앱 것은 안 건드림)
