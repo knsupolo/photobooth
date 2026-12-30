@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="booth">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://knsupolo.github.io/app-drawer/zoom-guard.js?v=1.0" async></script>
+<title>포토이스트 네컷</title>
+<meta name="theme-color" content="#0f0f11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="포토이스트 네컷">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Batang:wght@700&family=Do+Hyeon&family=Noto+Sans+KR:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css?v=1.0.0">
+</head>
+<body>
+<!-- 아이콘 모음 (여기서 정의하고 <use>로 씀) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2"/><path d="M20 4v5h-5M4 20v-5h5"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12h8M12 8v8"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 16l-5-5-9 9"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.6M4 4v4.6h4.6"/></symbol>
+</svg>
+
+<!-- ===== 1. 홈 ===== -->
+<main id="home" class="screen active" aria-label="첫 화면">
+  <header class="topbar">
+    <h1 class="app-title">포토이스트 네컷</h1>
+    <div class="row gap8">
+      <button class="icon-btn" id="btnGallery" aria-label="갤러리"><svg class="ic"><use href="#i-grid"/></svg></button>
+      <button class="icon-btn" id="btnSettings" aria-label="설정"><svg class="ic"><use href="#i-gear"/></svg></button>
+    </div>
+  </header>
+  <section class="card hero">
+    <div class="hero-art" id="heroArt" aria-hidden="true"></div>
+    <p class="hero-text">6컷 찍으면 4장이 자동으로 채워져요</p>
+    <button class="btn primary big" id="btnStart"><svg class="ic"><use href="#i-cam"/></svg>촬영 시작</button>
+    <label class="btn ghost" for="fileImport"><svg class="ic"><use href="#i-image"/></svg>사진 불러와서 만들기</label>
+    <input type="file" id="fileImport" accept="image/*" multiple hidden>
+  </section>
+  <section id="recentWrap" class="section">
+    <div class="sec-head"><h2>최근 사진</h2><button class="link" id="btnGallery2">갤러리 <span id="galleryCount">0</span>장</button></div>
+    <div class="recent-row" id="recentRow"></div>
+    <p class="empty" id="recentEmpty">아직 찍은 사진이 없어요</p>
+  </section>
+  <section class="note" id="backupNote" hidden>
+    <svg class="ic"><use href="#i-box"/></svg><span id="backupNoteText">아직 백업하지 않았어요</span>
+    <button class="chip on" id="btnBackupNow">백업하기</button>
+  </section>
+  <section class="row-card">
+    <svg class="ic accent"><use href="#i-shield"/></svg>
+    <div class="grow"><b>행사 모드</b><small id="eventHint">켜면 갤러리를 숨기고 찍고 공유만 해요</small></div>
+    <button class="switch" id="swEvent" role="switch" aria-checked="false" aria-label="행사 모드"><span></span></button>
+  </section>
+  <p class="install-hint" id="installHint" hidden>사진을 오래 안전하게 두려면 <b>공유 → 홈 화면에 추가</b>로 설치해서 쓰세요.</p>
+</main>
+
+<!-- ===== 2. 촬영 ===== -->
+<section id="shoot" class="screen" aria-label="촬영 화면">
+  <div class="cam-wrap">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="flash" id="flash"></div>
+    <span class="pill" id="shotCount">0 / 6</span>
+    <span class="countdown" id="countdown" aria-live="assertive"></span>
+    <span class="pose" id="poseTip">준비되면 시작을 눌러요</span>
+    <button class="icon-btn cam-close" id="btnShootClose" aria-label="촬영 그만하기"><svg class="ic"><use href="#i-close"/></svg></button>
+    <p class="cam-error" id="camError" hidden></p>
+  </div>
+  <div class="cam-panel">
+    <div class="shot-grid" id="shotGrid"></div>
+    <div class="row gap6" role="group" aria-label="타이머"><button class="chip" data-timer="3">3초</button><button class="chip" data-timer="5">5초</button><button class="chip" data-timer="8">8초</button></div>
+    <div class="row gap6" role="group" aria-label="화각"><button class="chip" data-fov="wide">0.5x</button><button class="chip" data-fov="normal">1x</button></div>
+    <div class="grow"></div>
+    <div class="row between">
+      <button class="icon-btn" id="btnFlip" aria-label="앞뒤 카메라 바꾸기"><svg class="ic"><use href="#i-flip"/></svg></button>
+      <button class="shutter" id="btnShutter" aria-label="촬영 시작"><svg class="ic"><use href="#i-pause"/></svg></button>
+      <span style="width:48px"></span>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 3. 사진 고르기 ===== -->
+<section id="pick" class="screen" aria-label="사진 고르기">
+  <header class="topbar">
+    <button class="icon-btn" id="btnPickBack" aria-label="다시 찍기"><svg class="ic"><use href="#i-redo"/></svg></button>
+    <h1 class="screen-title grow">사진 고르기</h1>
+    <button class="btn primary" id="btnPickNext">다음</button>
+  </header>
+  <p class="hint">칸을 누르고 아래 사진을 누르면 바뀌어요. 칸 안 사진은 손가락으로 끌어 위치를 맞춰요.</p>
+  <div class="slots" id="slots"></div>
+  <h2 class="sub-head">찍은 사진</h2>
+  <div class="shots" id="shots"></div>
+</section>
+
+<!-- ===== 4. 프레임 고르기 ===== -->
+<section id="edit" class="screen" aria-label="프레임 고르기">
+  <header class="topbar">
+    <button class="icon-btn" id="btnEditBack" aria-label="뒤로"><svg class="ic"><use href="#i-back"/></svg></button>
+    <h1 class="screen-title grow">프레임 고르기</h1>
+    <button class="btn primary" id="btnSave"><svg class="ic"><use href="#i-save"/></svg>저장</button>
+  </header>
+  <div class="edit-body">
+    <div class="preview-wrap"><img id="previewImg" alt="네컷 미리보기"></div>
+    <div class="edit-controls">
+      <div class="chips" id="layoutChips" role="group" aria-label="레이아웃"></div>
+      <div class="chips scroll" id="catChips" role="group" aria-label="프레임 범주"></div>
+      <div class="frames" id="frameList" role="group" aria-label="프레임"></div>
+      <div class="chips scroll" id="filterChips" role="group" aria-label="필터"></div>
+      <div class="row gap8 wrap">
+        <label class="field grow"><span>한 줄 문구</span><input id="captionInput" maxlength="20" placeholder="비우면 프레임 기본 문구"></label>
+        <button class="switch-row" id="swDate" role="switch" aria-checked="true">날짜 <span class="switch on" aria-hidden="true"><span></span></span></button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 5. 완성 ===== -->
+<section id="done" class="screen" aria-label="완성">
+  <header class="topbar">
+    <button class="icon-btn" id="btnDoneHome" aria-label="홈으로"><svg class="ic"><use href="#i-back"/></svg></button>
+    <h1 class="screen-title grow">완성!</h1>
+    <button class="icon-btn" id="btnDoneFav" aria-label="찜하기" aria-pressed="false"><svg class="ic"><use href="#i-star"/></svg></button>
+  </header>
+  <div class="done-img"><img id="doneImg" alt="완성된 네컷"></div>
+  <p class="hint center" id="doneMsg">이 기기에 저장했어요</p>
+  <div class="done-actions">
+    <button class="btn primary big" id="btnShare"><svg class="ic"><use href="#i-share"/></svg>사진 앱에 저장 · 공유</button>
+    <div class="row gap8"><button class="btn grow" id="btnAgain"><svg class="ic"><use href="#i-cam"/></svg>다시 찍기</button><button class="btn grow" id="btnReframe">프레임 바꾸기</button></div>
+  </div>
+</section>
+
+<!-- ===== 6. 갤러리 ===== -->
+<section id="gallery" class="screen" aria-label="갤러리">
+  <header class="topbar">
+    <button class="icon-btn" id="btnGalBack" aria-label="뒤로"><svg class="ic"><use href="#i-back"/></svg></button>
+    <h1 class="screen-title grow">갤러리 <small id="galTitleCount"></small></h1>
+    <button class="btn" id="btnSelect">고르기</button>
+  </header>
+  <div class="chips" id="galFilter"><button class="chip on" data-gf="all">전체</button><button class="chip" data-gf="fav">찜</button></div>
+  <div class="gal-grid" id="galGrid"></div>
+  <p class="empty" id="galEmpty" hidden>아직 사진이 없어요</p>
+  <div class="sel-bar" id="selBar" hidden>
+    <span id="selCount">0장</span>
+    <button class="btn" id="btnSelShare"><svg class="ic"><use href="#i-share"/></svg>공유</button>
+    <button class="btn danger" id="btnSelDelete"><svg class="ic"><use href="#i-trash"/></svg>지우기</button>
+  </div>
+</section>
+
+<!-- ===== 사진 크게 보기 ===== -->
+<div class="overlay" id="viewer" hidden role="dialog" aria-modal="true" aria-label="사진 보기">
+  <div class="viewer-top">
+    <button class="icon-btn" id="btnViewClose" aria-label="닫기"><svg class="ic"><use href="#i-close"/></svg></button>
+    <span id="viewDate"></span>
+    <button class="icon-btn" id="btnViewFav" aria-label="찜하기" aria-pressed="false"><svg class="ic"><use href="#i-star"/></svg></button>
+  </div>
+  <img id="viewImg" alt="고른 사진">
+  <div class="row gap8 viewer-bottom">
+    <button class="btn primary grow" id="btnViewShare"><svg class="ic"><use href="#i-share"/></svg>저장 · 공유</button>
+    <button class="btn danger" id="btnViewDelete" aria-label="지우기"><svg class="ic"><use href="#i-trash"/></svg></button>
+  </div>
+</div>
+
+<!-- ===== 설정 ===== -->
+<div class="overlay sheet-wrap" id="settings" hidden role="dialog" aria-modal="true" aria-label="설정">
+  <div class="sheet">
+    <div class="sheet-head"><h2>설정</h2><button class="icon-btn" id="btnSetClose" aria-label="설정 닫기"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <h3>화면 디자인</h3>
+    <div class="theme-list" id="themeList"></div>
+    <h3>촬영</h3>
+    <button class="switch-row" id="swMirror" role="switch">셀카 좌우반전으로 저장 <span class="switch" aria-hidden="true"><span></span></span></button>
+    <button class="switch-row" id="swSound" role="switch">카운트다운 소리 <span class="switch" aria-hidden="true"><span></span></span></button>
+    <h3>저장 공간</h3>
+    <p class="info" id="storageText">확인 중…</p>
+    <p class="info small" id="persistText"></p>
+    <div class="row gap8 wrap">
+      <button class="btn" id="btnExport"><svg class="ic"><use href="#i-save"/></svg>백업 파일 만들기</button>
+      <label class="btn" for="fileRestore"><svg class="ic"><use href="#i-box"/></svg>백업 불러오기</label>
+      <input type="file" id="fileRestore" accept=".zip,application/zip" hidden>
+    </div>
+    <p class="info small" id="lastBackupText"></p>
+    <p class="info small">사진은 이 기기 브라우저 안에만 있어요. 방문 기록·사이트 데이터를 지우거나 기기를 바꾸면 사라지니, 가끔 백업 파일을 만들어 두세요. 새 기기에선 '백업 불러오기'로 옮겨요.</p>
+    <p class="info small" id="verText">포토이스트 네컷 v1.0.0</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="store.js?v=1.0.0"></script>
+<script src="frames.js?v=1.0.0"></script>
+<script src="app.js?v=1.0.0"></script>
+<script src="https://knsupolo.github.io/app-drawer/drawer-button.js" defer></script>
+</body>
+</html>
