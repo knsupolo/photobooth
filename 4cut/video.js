@@ -144,7 +144,7 @@
     const c0 = L.cells[0];
     const HOLD = 1200, SRC_FPS = 15, AHEAD = 10;
     const shots = d.shotTimes.filter(x => x != null);
-    const session = Math.max.apply(null, shots) + 400;
+    const session = Math.max.apply(null, shots) + 100;
     const speed = Math.max(4, session / 15000);   // 길면 더 빠르게 (영상은 15초 안쪽)
     const outDur = session / speed;
     const count = Math.max(1, Math.ceil(outDur / 1000 * SRC_FPS));
@@ -166,10 +166,13 @@
     for (let k = 0; k < Math.min(count, AHEAD); k++) { await prep(k); onProgress && onProgress(k / AHEAD * 0.3, '장면 준비 중'); }
     (async () => { while (!stop && prepared < count - 1) { if (prepared >= want + AHEAD) { await new Promise(r => setTimeout(r, 8)); continue; } await prep(prepared + 1); await tick(); } })();
     const flashes = shots.map(t => t / speed);
+    // 마지막엔 마지막 컷 사진(고화질)으로 멈춤
+    const lastIdx = d.shotTimes.reduce((bi, t, i) => (t != null && (bi < 0 || t > d.shotTimes[bi]) ? i : bi), -1);
+    const endImg = lastIdx >= 0 && d.shots[lastIdx] ? Frames.cellImage(d.shots[lastIdx], c0.w, c0.h, { x: 0, y: 0 }, opt.filter) : null;
     const drawAt = ms => {
       const k = Math.min(count - 1, Math.floor(Math.min(ms, outDur) / 1000 * SRC_FPS));
       want = k;
-      const im = ready.get(k) || shown;
+      const im = (ms >= outDur && endImg) ? endImg : (ready.get(k) || shown);
       if (im) shown = im;
       Frames.composeVideoFrame(ctx, L, [im]);
       for (const ft of flashes) {   // 찰칵 순간 하얀 번쩍임
@@ -181,7 +184,7 @@
       return await record(canvas, outDur + HOLD, drawAt, f => onProgress && onProgress(0.3 + f * 0.7, '타임랩스 녹화 중'), 9000000);
     } finally {
       stop = true;
-      new Set(ready.values()).forEach(free); free(lastImg);
+      new Set(ready.values()).forEach(free); free(lastImg); free(endImg);
     }
   }
 
