@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Batang:wght@700&family=Do+Hyeon&family=Noto+Sans+KR:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1.0.0">
+<link rel="stylesheet" href="style.css?v=1.0.1">
 </head>
 <body>
 <!-- 아이콘 모음 (여기서 정의하고 <use>로 씀) -->
@@ -77,7 +77,7 @@
     <div class="flash" id="flash"></div>
     <span class="pill" id="shotCount">0 / 6</span>
     <span class="countdown" id="countdown" aria-live="assertive"></span>
-    <span class="pose" id="poseTip">준비되면 시작을 눌러요</span>
+    <span class="pose" id="poseTip">준비되면 동그란 버튼을 눌러요</span>
     <button class="icon-btn cam-close" id="btnShootClose" aria-label="촬영 그만하기"><svg class="ic"><use href="#i-close"/></svg></button>
     <p class="cam-error" id="camError" hidden></p>
   </div>
@@ -87,9 +87,9 @@
     <div class="row gap6" role="group" aria-label="화각"><button class="chip" data-fov="wide">0.5x</button><button class="chip" data-fov="normal">1x</button></div>
     <div class="grow"></div>
     <div class="row between">
-      <button class="icon-btn" id="btnFlip" aria-label="앞뒤 카메라 바꾸기"><svg class="ic"><use href="#i-flip"/></svg></button>
-      <button class="shutter" id="btnShutter" aria-label="촬영 시작"><svg class="ic"><use href="#i-pause"/></svg></button>
       <span style="width:48px"></span>
+      <button class="shutter" id="btnShutter" aria-label="촬영 시작"><svg class="ic"><use href="#i-pause"/></svg></button>
+      <button class="icon-btn" id="btnFlip" aria-label="앞뒤 카메라 바꾸기"><svg class="ic"><use href="#i-flip"/></svg></button>
     </div>
   </div>
 </section>
@@ -194,15 +194,15 @@
     </div>
     <p class="info small" id="lastBackupText"></p>
     <p class="info small">사진은 이 기기 브라우저 안에만 있어요. 방문 기록·사이트 데이터를 지우거나 기기를 바꾸면 사라지니, 가끔 백업 파일을 만들어 두세요. 새 기기에선 '백업 불러오기'로 옮겨요.</p>
-    <p class="info small" id="verText">포토이스트 네컷 v1.0.0</p>
+    <p class="info small" id="verText">포토이스트 네컷 v1.0.1</p>
   </div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="store.js?v=1.0.0"></script>
-<script src="frames.js?v=1.0.0"></script>
-<script src="app.js?v=1.0.0"></script>
+<script src="store.js?v=1.0.1"></script>
+<script src="frames.js?v=1.0.1"></script>
+<script src="app.js?v=1.0.1"></script>
 <script src="https://knsupolo.github.io/app-drawer/drawer-button.js" defer></script>
 </body>
 </html>

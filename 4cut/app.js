@@ -1,5 +1,5 @@
 /* ============================================================
- * app.js — 포토이스트 네컷 v1.0.0 (2026-12-30)
+ * app.js — 포토이스트 네컷 v1.0.1 (2026-12-30)
  * ------------------------------------------------------------
  * 흐름: 홈 → 촬영(6컷) → 사진 고르기(4칸 자동 채움) → 프레임 고르기 → 완성(저장·공유)
  * ▶ 사진은 이 기기 안(IndexedDB, store.js)에만 저장. 서버로 보내지 않음.
@@ -9,7 +9,7 @@
  * ============================================================ */
 (function () {
   'use strict';
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const $ = id => document.getElementById(id);
   const DEMO = /[?&]demo=1/.test(location.search);
 
@@ -231,7 +231,7 @@
 
   async function openShoot() {
     state.shots = []; state.shotThumbs = []; resetOffsets(); state.slots = [0, 1, 2, 3]; state.activeSlot = 0;
-    $('poseTip').textContent = '준비되면 아래 큰 버튼을 눌러요'; $('countdown').textContent = '';
+    $('poseTip').textContent = '준비되면 동그란 버튼을 눌러요'; $('countdown').textContent = '';
     show('shoot'); renderShotGrid();
     await startCamera();
   }

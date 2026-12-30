@@ -159,7 +159,7 @@ button { cursor: pointer; }
 .frames { display: flex; gap: 12px; overflow-x: auto; padding: 8px 4px 10px; scrollbar-width: none; }
 .frames::-webkit-scrollbar { display: none; }
 .frame-btn { flex: none; width: 76px; padding: 4px; border: 2px solid transparent; border-radius: 12px; background: none; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--sub); }
-.frame-btn img { height: 96px; border-radius: 4px; }
+.frame-btn img { height: 112px; border-radius: 4px; }
 .frame-btn.on { border-color: var(--accent); color: var(--text); }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--sub); font-weight: 600; }
 .field input { min-height: 48px; border-radius: var(--r-btn); border: 1px solid var(--border); background: var(--surface); padding: 0 14px; font-size: 16px; color: var(--text); -webkit-user-select: text; user-select: text; }
