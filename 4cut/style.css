@@ -115,7 +115,7 @@ button { cursor: pointer; }
 .flash.go { animation: flash .35s ease-out; }
 @keyframes flash { from { opacity: .9; } to { opacity: 0; } }
 .pill { position: absolute; top: 12px; left: 12px; padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-weight: 700; }
-.cam-close { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.5); color: #fff; border: 0; }
+.cam-close { position: absolute; z-index: 3; top: 8px; right: 8px; background: rgba(0,0,0,.5); color: #fff; border: 0; }
 .countdown { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -55%); font-family: var(--head); font-weight: 800; font-size: 140px; color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.4); pointer-events: none; }
 .pose { position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.55); color: #fff; font-weight: 600; text-align: center; }
 .cam-error { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; color: #fff; background: rgba(0,0,0,.75); line-height: 1.6; }

@@ -1,5 +1,5 @@
 /* ============================================================
- * app.js — 포토이스트 네컷 v1.0.1 (2026-12-30)
+ * app.js — 포토이스트 네컷 v1.0.2 (2026-12-30)
  * ------------------------------------------------------------
  * 흐름: 홈 → 촬영(6컷) → 사진 고르기(4칸 자동 채움) → 프레임 고르기 → 완성(저장·공유)
  * ▶ 사진은 이 기기 안(IndexedDB, store.js)에만 저장. 서버로 보내지 않음.
@@ -9,7 +9,7 @@
  * ============================================================ */
 (function () {
   'use strict';
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const $ = id => document.getElementById(id);
   const DEMO = /[?&]demo=1/.test(location.search);
 
@@ -141,6 +141,7 @@
     } catch (e) {
       camError(e && e.name === 'NotAllowedError'
         ? '카메라 권한이 꺼져 있어요.\n아이폰·아이패드: 설정 → Safari → 카메라 → 허용\n안드로이드: 주소창 왼쪽 자물쇠 → 권한 → 카메라 허용'
+        : e && e.name === 'NotFoundError' ? '이 기기에서 카메라를 찾지 못했어요.\n홈의 "사진 불러와서 만들기"로 만들 수 있어요.'
         : '카메라를 켜지 못했어요 (' + (e && e.name || '알 수 없음') + ').\n다른 앱이 카메라를 쓰고 있는지 확인해 주세요.');
       return false;
     }
@@ -213,12 +214,17 @@
     if (state.running) return;
     state.running = true; state.paused = false; state.abort = false;
     audio();
+    let fails = 0;
     while (state.shots.length < 6) {
       $('poseTip').textContent = POSES[Math.floor(Math.random() * POSES.length)];
       renderShotGrid();
       const ok = await countdown(settings.timer);
       if (!ok) break;
-      if (!capture()) { toast('카메라 화면이 아직 준비되지 않았어요'); await sleep(800); continue; }
+      if (!capture()) {
+        fails++; toast('카메라 화면이 아직 준비되지 않았어요');
+        if (fails >= 3) { state.abort = true; toast('카메라가 준비되지 않아 멈췄어요. 닫고 다시 열어 주세요', 3500); break; }
+        await sleep(800); continue;
+      }
       const f = $('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
       shutterSound();
       renderShotGrid();
@@ -453,7 +459,10 @@
   $('swSound').onclick = () => { settings.sound = !settings.sound; saveSettings(); setSwitch($('swSound'), settings.sound); if (settings.sound) beep(880, 0.1); };
 
   $('btnShutter').onclick = () => {
-    if (!state.running) runSequence();
+    if (!state.running) {
+      if (!DEMO && !state.stream) { toast('카메라가 켜져 있지 않아요. 홈의 "사진 불러와서 만들기"를 써 보세요', 3500); return; }
+      runSequence();
+    }
     else { state.paused = !state.paused; renderShotGrid(); toast(state.paused ? '잠깐 멈췄어요' : '이어서 찍어요'); }
   };
   $('btnShootClose').onclick = closeShoot;
