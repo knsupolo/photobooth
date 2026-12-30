@@ -1,11 +1,12 @@
 /* ============================================================
  * video.js — 포토이스트 네컷: 움직이는 네컷 영상 2종 만들기
  * ------------------------------------------------------------
- * ▶ 촬영하는 동안 app.js가 0.1초마다 카메라 화면을 작은 사진으로 모아 둔다
- *   (기기 메모리에만, 촬영이 끝나면 영상 만들 때만 씀, 따로 저장 안 함).
- * ▶ 컷 영상(cut): 각 칸에 그 컷을 찍기 직전 3초 장면이 움직이고, 끝에 사진으로 멈춤.
- * ▶ 타임랩스(tl): 촬영 전체를 4배 이상 빠르게. 모든 칸에 같은 장면이 흐르다가
- *   그 칸의 사진을 찍은 순간부터 그 칸은 사진으로 멈춤 → 마지막엔 완성된 네컷.
+ * ▶ 촬영하는 동안 app.js가 카메라 화면을 사진으로 모아 둔다 (평소 1초 8장,
+ *   찰칵 직전 2초는 1초 30장 가까이). 기기 메모리에만 두고 영상 만들 때만 씀.
+ * ▶ 컷 영상(cut): 각 칸에 그 컷을 찍기 직전 장면이 슬로모션(0.5배)으로 움직이고,
+ *   끝에 사진으로 멈춤. 설정에서 '보통 속도'로 바꿀 수 있음.
+ * ▶ 타임랩스(tl): 1컷 프레임 하나에 촬영 시작부터 마지막 컷까지 전체를
+ *   4배 이상 빠르게. 사진 찍힌 순간엔 하얗게 번쩍.
  * ▶ 영상은 브라우저의 녹화 기능(MediaRecorder)으로 만든다.
  *   아이폰·아이패드 사파리는 mp4, 크롬 등은 mp4 또는 webm으로 만들어짐.
  *   실제 시간만큼 그려서 녹화하므로 만드는 동안 화면을 켜 둬야 한다.
@@ -27,21 +28,23 @@
   }
   const tick = () => new Promise(r => setTimeout(r, 0));
 
-  // 영상 크기: 긴 쪽 1440px 이하
-  function videoScale(opt) {
+  // 영상 크기: 긴 쪽 maxEdge px (작은 프레임은 키워서 선명하게, 최대 1.6배)
+  function videoScale(opt, maxEdge) {
     const f = Frames.getFrame(opt.frameId);
-    const g = Frames.geometry(f, opt.layout === 'grid' ? 'grid' : 'strip');
-    return Math.min(1, 1440 / Math.max(g.W, g.H));
+    const g = Frames.geometry(f, opt.layout, opt.aspect);
+    return Math.min(1.6, maxEdge / Math.max(g.W, g.H));
   }
+  // 다 쓴 그림 메모리 비우기 (아이폰·아이패드는 그림 메모리가 작아서 바로 비워 줌)
+  function free(c) { if (c && c.getContext) { c.width = 0; c.height = 0; } }
 
-  // 실제 시간만큼 그리면서 녹화
-  function record(canvas, totalMs, drawAt, onProgress) {
+  // 실제 시간만큼 그리면서 녹화 (bps: 1초당 화질, 클수록 선명하고 파일이 큼)
+  function record(canvas, totalMs, drawAt, onProgress, bps) {
     const mime = pickMime();
     return new Promise((resolve, reject) => {
       let stream, rec;
       try {
         stream = canvas.captureStream(30);
-        rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
+        rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bps || 8000000 });
       } catch (e) { reject(new Error('이 브라우저에서는 영상 녹화를 시작할 수 없어요')); return; }
       const chunks = [];
       rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
@@ -84,72 +87,103 @@
     if (lo > 0 && Math.abs(frames[lo - 1].t - t) < Math.abs(frames[lo].t - t)) lo--;
     return frames[lo];
   }
+  // 시간 t에 맞는 두 장면과 겹치는 정도 (슬로모션을 부드럽게)
+  function blendAt(list, t) {
+    if (!list.length) return null;
+    if (t <= list[0].t) return { a: list[0].img, b: null, f: 0 };
+    for (let i = 0; i < list.length - 1; i++) {
+      if (t < list[i + 1].t) { const span = list[i + 1].t - list[i].t || 1; return { a: list[i].img, b: list[i + 1].img, f: (t - list[i].t) / span }; }
+    }
+    return { a: list[list.length - 1].img, b: null, f: 0 };
+  }
 
   /* ---------- 컷 영상 ---------- */
-  // d = {frames:[{t,blob}], shotTimes:[ms], slots:[4], offsets:[4], shots:[canvas], opt:{frameId,layout,filter,caption,showDate}}
+  // d = {frames:[{t,blob}], shotTimes:[ms], slots:[4], offsets:[4], shots:[canvas], slow:true|false,
+  //      opt:{frameId,layout,filter,caption,showDate}}
+  // 슬로모션(기본): 찍기 직전 1.5초를 0.5배 속도로 3초 동안 / 보통: 직전 3초를 그대로
   async function makeCut(canvas, d, onProgress) {
     const opt = Object.assign({}, d.opt, { layout: d.opt.layout === 'grid' ? 'grid' : 'strip' });
-    const L = Frames.layers(opt, videoScale(opt));
+    const L = Frames.layers(opt, videoScale(opt, 1920));
     canvas.width = L.W; canvas.height = L.H;
     const ctx = canvas.getContext('2d');
-    const CLIP = 3000, LOOPS = 2, HOLD = 1000;
+    const SRC = d.slow === false ? 3000 : 1500, CLIP = 3000, LOOPS = 2, HOLD = 1000, MAXN = 36;
     onProgress && onProgress(0, '장면 준비 중');
     const stills = [], clips = [];
     for (let i = 0; i < 4; i++) {
       const si = d.slots[i], c = L.cells[i];
       stills.push(Frames.cellImage(d.shots[si], c.w, c.h, d.offsets[i], opt.filter));
       const st = d.shotTimes[si];
-      const list = st == null ? [] : pick(d.frames, st - CLIP, st, 30);
+      const list = st == null ? [] : pick(d.frames, st - SRC, st, MAXN);
       const imgs = [];
       for (const fr of list) {
-        try { const b = await decode(fr.blob); imgs.push(Frames.cellImage(b, c.w, c.h, d.offsets[i], opt.filter)); if (b.close) b.close(); } catch (e) {}
-        if (imgs.length % 6 === 0) { onProgress && onProgress((i * 30 + imgs.length) / 120 * 0.3, '장면 준비 중'); await tick(); }
+        try { const b = await decode(fr.blob); imgs.push({ t: fr.t - (st - SRC), img: Frames.cellImage(b, c.w, c.h, d.offsets[i], opt.filter) }); if (b.close) b.close(); } catch (e) {}
+        if (imgs.length % 4 === 0) { onProgress && onProgress((i * MAXN + imgs.length) / (4 * MAXN) * 0.3, '장면 준비 중'); await tick(); }
       }
       clips.push(imgs);
     }
     const total = CLIP * LOOPS + HOLD;
     const drawAt = ms => {
       if (ms >= CLIP * LOOPS) { Frames.composeVideoFrame(ctx, L, stills); return; }
-      const p = (ms % CLIP) / CLIP;
-      Frames.composeVideoFrame(ctx, L, clips.map((cl, i) => cl.length ? cl[Math.min(cl.length - 1, Math.floor(p * cl.length))] : stills[i]));
+      const src = (ms % CLIP) / CLIP * SRC;
+      Frames.composeVideoFrame(ctx, L, clips.map((cl, i) => blendAt(cl, src) || stills[i]));
     };
-    return record(canvas, total, drawAt, f => onProgress && onProgress(0.3 + f * 0.7, '컷 영상 녹화 중'));
+    try {
+      return await record(canvas, total, drawAt, f => onProgress && onProgress(0.3 + f * 0.7, '컷 영상 녹화 중'), 8000000);
+    } finally { clips.forEach(cl => cl.forEach(x => free(x.img))); stills.forEach(free); }
   }
 
   /* ---------- 타임랩스 ---------- */
+  // 1컷 프레임 하나에 촬영 시작부터 마지막 컷까지 전체를 빠르게. 사진 찍힌 순간엔 하얗게 번쩍.
   async function makeTimelapse(canvas, d, onProgress) {
-    const opt = Object.assign({}, d.opt, { layout: d.opt.layout === 'grid' ? 'grid' : 'strip' });
-    const L = Frames.layers(opt, videoScale(opt));
+    if (!d.frames || !d.frames.length) throw new Error('촬영 장면이 없어요');
+    const s0 = d.shots[0];
+    const opt = Object.assign({}, d.opt, { layout: 'single', aspect: s0 ? s0.width / s0.height : 4 / 3 });
+    const L = Frames.layers(opt, videoScale(opt, 1440));
     canvas.width = L.W; canvas.height = L.H;
     const ctx = canvas.getContext('2d');
-    const HOLD = 1500, FPS = 15;
-    if (!d.frames || !d.frames.length) throw new Error('촬영 장면이 없어요');
-    const lastShot = Math.max.apply(null, d.shotTimes.filter(x => x != null));
-    const session = lastShot + 300;
-    const speed = Math.max(4, session / 12000);   // 길면 더 빠르게 (영상은 12초 안쪽)
-    const outDur = session / speed;
     const c0 = L.cells[0];
-    onProgress && onProgress(0, '장면 준비 중');
-    const stills = L.cells.map((c, i) => Frames.cellImage(d.shots[d.slots[i]], c.w, c.h, d.offsets[i], opt.filter));
-    const count = Math.max(1, Math.ceil(outDur / 1000 * FPS));
-    const live = [];
-    let lastFr = null, lastImg = null;
-    for (let k = 0; k < count; k++) {
-      const fr = nearest(d.frames, k / FPS * 1000 * speed);
-      if (fr === lastFr) { live.push(lastImg); continue; }
-      try { const b = await decode(fr.blob); lastImg = Frames.cellImage(b, c0.w, c0.h, { x: 0, y: 0 }, opt.filter); if (b.close) b.close(); } catch (e) {}
-      lastFr = fr; live.push(lastImg);
-      if (k % 8 === 0) { onProgress && onProgress(k / count * 0.3, '장면 준비 중'); await tick(); }
+    const HOLD = 1200, SRC_FPS = 15, AHEAD = 10;
+    const shots = d.shotTimes.filter(x => x != null);
+    const session = Math.max.apply(null, shots) + 400;
+    const speed = Math.max(4, session / 15000);   // 길면 더 빠르게 (영상은 15초 안쪽)
+    const outDur = session / speed;
+    const count = Math.max(1, Math.ceil(outDur / 1000 * SRC_FPS));
+    const srcOf = k => nearest(d.frames, k / SRC_FPS * 1000 * speed);
+    // 미리 몇 장씩만 준비해 두고(메모리 아끼기), 녹화하면서 뒤따라 준비
+    const ready = new Map(); let want = 0, stop = false, prepared = -1, lastFr = null, lastImg = null, shown = null;
+    async function prep(k) {
+      const fr = srcOf(k);
+      if (fr !== lastFr) {
+        try { const b = await decode(fr.blob); lastImg = Frames.cellImage(b, c0.w, c0.h, { x: 0, y: 0 }, opt.filter); if (b.close) b.close(); } catch (e) {}
+        lastFr = fr;
+      }
+      ready.set(k, lastImg); prepared = k;
+      for (const key of Array.from(ready.keys())) {   // 지나간 장면 비우기
+        if (key < want - 1) { const im = ready.get(key); ready.delete(key); if (im !== lastImg && im !== shown && !Array.from(ready.values()).includes(im)) free(im); }
+      }
     }
-    const freezeAt = d.slots.map(si => d.shotTimes[si]);
+    onProgress && onProgress(0, '장면 준비 중');
+    for (let k = 0; k < Math.min(count, AHEAD); k++) { await prep(k); onProgress && onProgress(k / AHEAD * 0.3, '장면 준비 중'); }
+    (async () => { while (!stop && prepared < count - 1) { if (prepared >= want + AHEAD) { await new Promise(r => setTimeout(r, 8)); continue; } await prep(prepared + 1); await tick(); } })();
+    const flashes = shots.map(t => t / speed);
     const drawAt = ms => {
-      if (ms >= outDur) { Frames.composeVideoFrame(ctx, L, stills); return; }
-      const src = ms * speed;
-      const cur = live[Math.min(live.length - 1, Math.floor(ms / 1000 * FPS))];
-      Frames.composeVideoFrame(ctx, L, stills.map((s, i) => (freezeAt[i] != null && src >= freezeAt[i]) || !cur ? s : cur));
+      const k = Math.min(count - 1, Math.floor(Math.min(ms, outDur) / 1000 * SRC_FPS));
+      want = k;
+      const im = ready.get(k) || shown;
+      if (im) shown = im;
+      Frames.composeVideoFrame(ctx, L, [im]);
+      for (const ft of flashes) {   // 찰칵 순간 하얀 번쩍임
+        const dt = ms - ft;
+        if (dt >= 0 && dt < 220) { ctx.save(); ctx.globalAlpha = 0.75 * (1 - dt / 220); ctx.fillStyle = '#fff'; ctx.fillRect(c0.x, c0.y, c0.w, c0.h); ctx.restore(); }
+      }
     };
-    return record(canvas, outDur + HOLD, drawAt, f => onProgress && onProgress(0.3 + f * 0.7, '타임랩스 녹화 중'));
+    try {
+      return await record(canvas, outDur + HOLD, drawAt, f => onProgress && onProgress(0.3 + f * 0.7, '타임랩스 녹화 중'), 9000000);
+    } finally {
+      stop = true;
+      new Set(ready.values()).forEach(free); free(lastImg);
+    }
   }
 
-  window.Video = { supported, pickMime, ext, makeCut, makeTimelapse, _pick: pick, _nearest: nearest };
+  window.Video = { supported, pickMime, ext, makeCut, makeTimelapse, _pick: pick, _nearest: nearest, _blendAt: blendAt };
 })();

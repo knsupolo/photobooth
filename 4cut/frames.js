@@ -188,8 +188,14 @@
   ];
 
   /* ---------- 위치 계산 ---------- */
-  function geometry(f, layout) {
+  function geometry(f, layout, aspect) {
     const side = f.side || 40, top = f.top || 40, gap = 20, bottom = f.bottom || 170;
+    if (layout === 'single') {   // 타임랩스용 1컷 프레임 (aspect = 사진 가로/세로)
+      const a = Math.max(0.56, Math.min(1.78, aspect || 4 / 3));
+      const cw = 1000, ch = Math.round(cw / a);
+      const W = side * 2 + cw, H = top + ch + bottom;
+      return { W, H, cells: [{ x: side, y: top, w: cw, h: ch }], text: { x: 0, y: H - bottom, w: W, h: bottom } };
+    }
     if (layout === 'grid') {
       const cw = 560, ch = 420;
       const W = side * 2 + cw * 2 + gap, H = top + ch * 2 + gap + bottom;
@@ -294,8 +300,8 @@
    * 칸 안 영상만 바꿔 그린다. 두 줄 인쇄는 영상에서는 세로 4컷 한 줄로 만든다. */
   function layers(opt, scale) {
     const f = getFrame(opt.frameId);
-    const layout = opt.layout === 'grid' ? 'grid' : 'strip';
-    const geo = geometry(f, layout);
+    const layout = opt.layout === 'grid' || opt.layout === 'single' ? opt.layout : 'strip';
+    const geo = geometry(f, layout, opt.aspect);
     const W = Math.round(geo.W * scale / 2) * 2, H = Math.round(geo.H * scale / 2) * 2;   // 영상은 짝수 크기여야 함
     const sx = W / geo.W, sy = H / geo.H;
     const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.scale(sx, sy); return [c, x]; };
@@ -317,12 +323,16 @@
     return c;
   }
   // 영상 한 장면 그리기: imgs = 칸별 그림(cellImage로 만든 것)
+  // imgs[i] 는 그림 하나, 또는 {a, b, f}: a 위에 b를 f(0~1)만큼 겹쳐 부드럽게 (슬로모션용)
   function composeVideoFrame(ctx, L, imgs) {
     ctx.drawImage(L.bg, 0, 0);
     L.cells.forEach((c, i) => {
       const im = imgs[i]; if (!im) return;
       ctx.save(); rr(ctx, c.x, c.y, c.w, c.h, L.radius); ctx.clip();
-      ctx.drawImage(im, c.x, c.y, c.w, c.h);
+      if (im.a) {
+        ctx.drawImage(im.a, c.x, c.y, c.w, c.h);
+        if (im.b && im.f > 0.02) { ctx.globalAlpha = im.f; ctx.drawImage(im.b, c.x, c.y, c.w, c.h); ctx.globalAlpha = 1; }
+      } else ctx.drawImage(im, c.x, c.y, c.w, c.h);
       ctx.restore();
     });
     ctx.drawImage(L.over, 0, 0);

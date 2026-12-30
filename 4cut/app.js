@@ -1,5 +1,5 @@
 /* ============================================================
- * app.js — 포토이스트 네컷 v1.1.1 (2026-12-30)
+ * app.js — 포토이스트 네컷 v1.2.0 (2026-12-30)
  * ------------------------------------------------------------
  * 흐름: 홈 → 촬영(6컷) → 사진 고르기(4칸 자동 채움) → 프레임 고르기 → 완성(저장·공유) → 영상 2종(선택)
  * ▶ 사진은 이 기기 안(IndexedDB, store.js)에만 저장. 서버로 보내지 않음.
@@ -9,13 +9,13 @@
  * ============================================================ */
 (function () {
   'use strict';
-  const VERSION = '1.1.1';
+  const VERSION = '1.2.0';
   const $ = id => document.getElementById(id);
   const DEMO = /[?&]demo=1/.test(location.search);
 
   /* ---------- 1. 설정 ---------- */
   const SKEY = 'photoist4cut_settings_v1';
-  const settings = Object.assign({ theme: 'booth', mirror: true, sound: true, timer: 5, fov: 'wide', event: false, facing: 'user', layout: 'strip', frameId: 'black', filter: 'normal' },
+  const settings = Object.assign({ theme: 'booth', mirror: true, sound: true, cutSlow: true, timer: 5, fov: 'wide', event: false, facing: 'user', layout: 'strip', frameId: 'black', filter: 'normal' },
     (() => { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } })());
   function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} }
 
@@ -33,7 +33,7 @@
     layout: settings.layout, frameId: settings.frameId, filter: settings.filter, cat: '기본', showDate: true, caption: '',
     savedId: null, savedBlob: null, fav: false,
     stream: null, running: false, paused: false, abort: false, wake: null,
-    frames: [], shotTimes: [], t0: 0, pausedMs: 0, pauseAt: 0, sampler: null, sampling: false,   // 영상용 장면 모으기
+    frames: [], shotTimes: [], t0: 0, pausedMs: 0, pauseAt: 0, sampler: null, sampling: false, burst: false,   // 영상용 장면 모으기
     videos: {}, videoBusy: false,
     gallery: [], galFilter: 'all', selectMode: false, selected: new Set(), viewId: null
   };
@@ -136,7 +136,7 @@
     if (DEMO) return true;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camError('이 브라우저에서는 카메라를 쓸 수 없어요.\n홈의 "사진 불러와서 만들기"로 만들 수 있어요.'); return false; }
     try {
-      state.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: settings.facing, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+      state.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: settings.facing, width: { ideal: 2560 }, height: { ideal: 1920 } }, audio: false });
       v.srcObject = state.stream; await v.play().catch(() => {});
       try { if ('wakeLock' in navigator) state.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
       return true;
@@ -200,27 +200,31 @@
     return cv;
   }
   function capture() {
-    const cv = grab(1600); if (!cv) return false;
+    const cv = grab(2000); if (!cv) return false;   // 사진 한 컷: 긴 쪽 2000px
     state.shots.push(cv);
     state.shotThumbs.push(thumbURL(cv));
     state.shotTimes.push(vt());
     return true;
   }
 
-  /* 영상용 장면 모으기: 0.1초마다 작은 사진(긴 쪽 640px)으로. 멈춘 동안은 안 모음 */
+  /* 영상용 장면 모으기: 평소엔 1초 8장(긴 쪽 1120px), 찰칵 직전 2초는 슬로모션용으로
+     최대 1초 30장(긴 쪽 1280px). 멈춘 동안은 안 모음. 기기 메모리에만 둠 */
   function vt() { const now = performance.now(); return now - state.t0 - state.pausedMs - (state.paused ? now - state.pauseAt : 0); }
-  const MAX_FRAMES = 1500;   // 약 2분 30초 분량 (메모리 보호)
+  const MAX_FRAMES = 1500;   // 메모리 보호 (평소 속도로 약 3분 분량)
   function startSampler() {
     stopSampler();
     if (!Video.supported()) return;
-    state.sampler = setInterval(() => {
+    const loop = () => {
+      const burst = state.burst;
+      state.sampler = setTimeout(loop, burst ? 33 : 125);
       if (state.paused || state.sampling || state.frames.length >= MAX_FRAMES) return;
-      const cv = grab(640); if (!cv) return;
+      const cv = grab(burst ? 1280 : 1120); if (!cv) return;
       const t = vt(); state.sampling = true;
-      cv.toBlob(b => { state.sampling = false; if (b) state.frames.push({ t, blob: b }); }, 'image/jpeg', 0.72);
-    }, 100);
+      cv.toBlob(b => { state.sampling = false; if (b) state.frames.push({ t, blob: b }); cv.width = 0; }, 'image/jpeg', burst ? 0.86 : 0.8);
+    };
+    loop();
   }
-  function stopSampler() { if (state.sampler) { clearInterval(state.sampler); state.sampler = null; } }
+  function stopSampler() { if (state.sampler) { clearTimeout(state.sampler); state.sampler = null; } state.burst = false; }
   function thumbURL(cv) { const t = document.createElement('canvas'); const s = 360 / Math.max(cv.width, cv.height); t.width = Math.round(cv.width * s); t.height = Math.round(cv.height * s); t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', 0.7); }
 
   async function countdown(n) {
@@ -229,6 +233,7 @@
       while (state.paused && !state.abort) await sleep(150);
       if (state.abort) return false;
       el.textContent = s; beep(s === 1 ? 1100 : 760, 0.12);
+      if (s <= 2) state.burst = true;   // 찰칵 직전 2초는 촘촘히 모으기(슬로모션용)
       await sleep(1000);
     }
     el.textContent = '';
@@ -246,8 +251,9 @@
       $('poseTip').textContent = POSES[Math.floor(Math.random() * POSES.length)];
       renderShotGrid();
       const ok = await countdown(settings.timer);
-      if (!ok) break;
-      if (!capture()) {
+      if (!ok) { state.burst = false; break; }
+      const shot = capture(); state.burst = false;
+      if (!shot) {
         fails++; toast('카메라 화면이 아직 준비되지 않았어요');
         if (fails >= 3) { state.abort = true; toast('카메라가 준비되지 않아 멈췄어요. 닫고 다시 열어 주세요', 3500); break; }
         await sleep(800); continue;
@@ -371,7 +377,7 @@
   async function saveResult() {
     const btn = $('btnSave'); btn.disabled = true;
     try {
-      const full = Frames.render(renderOpts(), 1);
+      const full = Frames.render(renderOpts(), 2);   // 저장 사진은 2배 크기(고화질)
       const blob = await canvasToBlob(full, 'image/jpeg', 0.92);
       const t = document.createElement('canvas'); const s = 360 / full.height; t.width = Math.max(1, Math.round(full.width * s)); t.height = 360;
       t.getContext('2d').drawImage(full, 0, 0, t.width, t.height);
@@ -403,7 +409,7 @@
     $('btnMakeVideos').hidden = !ok || state.videoBusy || (state.videos.cut && state.videos.tl);
     $('videoHint').textContent = !ok ? '이 브라우저에서는 영상 만들기가 안 돼요. 아이패드·아이폰은 사파리 최신 버전에서 돼요.'
       : (state.videos.cut && state.videos.tl) ? '영상 2개를 이 기기에 저장했어요. 사진 앱에 넣으려면 저장·공유를 눌러요.'
-      : '찍을 때 모아 둔 장면으로 컷 영상과 타임랩스를 만들어요. 20초쯤 걸리니 화면을 켜 둬 주세요.';
+      : '찍을 때 모아 둔 장면으로 슬로모션 컷 영상과 1컷 타임랩스를 만들어요. 30초쯤 걸리니 화면을 켜 둬 주세요.';
     freeUrls('vid');
     const list = $('videoList'); list.innerHTML = '';
     ['cut', 'tl'].forEach(k => {
@@ -421,7 +427,7 @@
     const prog = $('videoProgress'), txt = $('videoProgText'), cv = $('videoCanvas');
     prog.hidden = false;
     try { if ('wakeLock' in navigator && !state.wake) state.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
-    const d = { frames: state.frames, shotTimes: state.shotTimes, slots: state.slots.slice(), offsets: state.offsets.map(o => ({ x: o.x, y: o.y })), shots: state.shots,
+    const d = { frames: state.frames, shotTimes: state.shotTimes, slow: settings.cutSlow !== false, slots: state.slots.slice(), offsets: state.offsets.map(o => ({ x: o.x, y: o.y })), shots: state.shots,
       opt: { frameId: state.frameId, layout: state.layout, filter: state.filter, caption: state.caption, showDate: state.showDate } };
     const pid = state.savedId;
     try {
@@ -512,7 +518,7 @@
   /* ---------- 12. 설정·백업 ---------- */
   async function openSettings() {
     applyTheme();
-    setSwitch($('swMirror'), settings.mirror); setSwitch($('swSound'), settings.sound);
+    setSwitch($('swMirror'), settings.mirror); setSwitch($('swSound'), settings.sound); setSwitch($('swCutSlow'), settings.cutSlow !== false);
     $('settings').hidden = false;
     const info = await Store.storageInfo();
     let n = 0, bytes = 0; try { const l = await Store.listPhotos(); n = l.length; l.forEach(p => bytes += p.size || 0); } catch (e) {}
@@ -553,6 +559,7 @@
   $('btnBackupNow').onclick = doExport; $('btnExport').onclick = doExport;
   $('fileRestore').onchange = e => { doRestore(e.target.files[0]); e.target.value = ''; };
   $('swMirror').onclick = () => { settings.mirror = !settings.mirror; saveSettings(); setSwitch($('swMirror'), settings.mirror); };
+  $('swCutSlow').onclick = () => { settings.cutSlow = settings.cutSlow === false; saveSettings(); setSwitch($('swCutSlow'), settings.cutSlow); };
   $('swSound').onclick = () => { settings.sound = !settings.sound; saveSettings(); setSwitch($('swSound'), settings.sound); if (settings.sound) beep(880, 0.1); };
 
   $('btnShutter').onclick = () => {
